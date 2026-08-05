@@ -1,6 +1,9 @@
 import json
 import time
 import uuid
+import os
+
+from fastapi.staticfiles import StaticFiles
 
 def build_default_templates(extra_columns: list[dict]) -> tuple[str, str]:
     """
@@ -40,7 +43,19 @@ Base.metadata.create_all(bind=engine)
 
 app = FastAPI(title="GradeSender API")
 
-app.add_middleware(SessionMiddleware, secret_key=config.SESSION_SECRET_KEY)
+# In production, frontend and backend live on different domains
+# (e.g. gradesender-frontend.onrender.com vs gradesender-backend.onrender.com),
+# so the session cookie must be marked SameSite=None + Secure to survive
+# cross-site requests. Locally over plain http://localhost, browsers won't
+# send Secure cookies at all, so we fall back to Lax + non-secure there.
+_is_https = config.BACKEND_BASE_URL.startswith("https://")
+
+app.add_middleware(
+    SessionMiddleware,
+    secret_key=config.SESSION_SECRET_KEY,
+    same_site="none" if _is_https else "lax",
+    https_only=_is_https,
+)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[config.FRONTEND_BASE_URL],
@@ -232,3 +247,13 @@ def list_jobs(user: User = Depends(get_current_user), db: Session = Depends(get_
         }
         for j in jobs
     ]
+
+
+# ===== Serve the frontend from this same service =====
+# Mounted LAST (after every /api and /auth route above) so those routes are
+# matched first — this catch-all only handles what's left, i.e. the actual
+# frontend files. This keeps frontend + backend on one origin, avoiding
+# cross-site cookie issues entirely when deployed.
+_FRONTEND_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "frontend")
+if os.path.isdir(_FRONTEND_DIR):
+    app.mount("/", StaticFiles(directory=_FRONTEND_DIR, html=True), name="frontend")

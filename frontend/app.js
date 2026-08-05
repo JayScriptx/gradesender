@@ -1,6 +1,6 @@
-// Point this at your backend. During local dev with the default setup,
-// this matches backend/.env's BACKEND_BASE_URL.
-const API_BASE = "https://gradesender-backend.onrender.com";
+// Frontend and backend are now served from the same origin (this backend
+// serves the frontend files too), so we just use relative paths.
+const API_BASE = "";
 
 const views = {
   login: document.getElementById("loginView"),
