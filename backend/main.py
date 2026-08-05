@@ -1,0 +1,234 @@
+import json
+import time
+import uuid
+
+def build_default_templates(extra_columns: list[dict]) -> tuple[str, str]:
+    """
+    Builds a sensible default subject/body from whatever extra columns this
+    particular CSV has, so the template always matches the uploaded file
+    (2 columns or 20, named anything).
+    """
+    subject = "Your Results"
+    if not extra_columns:
+        body = "Hi {name},\n\nThis is an update regarding your results.\n\nBest regards,\nYour Teacher"
+        return subject, body
+
+    lines = "\n".join(f"{col['label']}: {{{col['key']}}}" for col in extra_columns)
+    body = (
+        "Hi {name},\n\n"
+        "Here are your latest results:\n\n"
+        f"{lines}\n\n"
+        "Best regards,\nYour Teacher"
+    )
+    return subject, body
+
+from fastapi import FastAPI, Depends, UploadFile, File, HTTPException, Body
+from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.sessions import SessionMiddleware
+from sqlalchemy.orm import Session
+
+import config
+from database import get_db, engine, Base
+from models import User, SendJob, SendRecord
+import schemas
+import csv_utils
+import gmail_service
+import crypto_utils
+from auth import router as auth_router, get_current_user
+
+Base.metadata.create_all(bind=engine)
+
+app = FastAPI(title="GradeSender API")
+
+app.add_middleware(SessionMiddleware, secret_key=config.SESSION_SECRET_KEY)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[config.FRONTEND_BASE_URL],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.include_router(auth_router)
+
+# In-memory store for previewed-but-not-yet-sent CSVs, keyed by upload_token.
+# For a production deployment with multiple server processes, move this to
+# the database or Redis instead of an in-process dict.
+_PREVIEW_CACHE: dict[str, dict] = {}
+
+@app.get("/api/me", response_model=schemas.UserOut)
+def me(user: User = Depends(get_current_user)):
+    return user
+
+
+@app.post("/api/upload-csv", response_model=schemas.CsvPreviewResponse)
+async def upload_csv(
+    file: UploadFile = File(...),
+    user: User = Depends(get_current_user),
+):
+    contents = await file.read()
+    try:
+        rows, extra_columns = csv_utils.parse_and_validate_csv(contents)
+    except csv_utils.CsvValidationError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    valid_rows = [r for r in rows if r["valid_email"]]
+    invalid_rows = [r for r in rows if not r["valid_email"]]
+    default_subject, default_body = build_default_templates(extra_columns)
+
+    upload_token = str(uuid.uuid4())
+    _PREVIEW_CACHE[upload_token] = {
+        "user_id": user.id,
+        "rows": rows,
+        "extra_columns": extra_columns,
+        "filename": file.filename,
+        "created_at": time.time(),
+    }
+
+    return schemas.CsvPreviewResponse(
+        upload_token=upload_token,
+        total_rows=len(rows),
+        valid_rows=len(valid_rows),
+        invalid_rows=len(invalid_rows),
+        rows=[schemas.CsvRowPreview(**r) for r in rows],
+        extra_columns=[schemas.ExtraColumn(**c) for c in extra_columns],
+        default_subject=default_subject,
+        default_body=default_body,
+        credits_available=user.credits,
+        credits_required=len(valid_rows),
+        enough_credits=user.credits >= len(valid_rows),
+    )
+
+
+@app.post("/api/send", response_model=schemas.SendJobResult)
+def send_grades(
+    payload: dict = Body(...),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    upload_token = payload.get("upload_token")
+
+    cached = _PREVIEW_CACHE.get(upload_token)
+    if not cached or cached["user_id"] != user.id:
+        raise HTTPException(status_code=400, detail="Upload not found or expired. Please re-upload the CSV.")
+
+    default_subject, default_body = build_default_templates(cached["extra_columns"])
+    subject_template = payload.get("subject_template") or default_subject
+    body_template = payload.get("body_template") or default_body
+
+    rows = cached["rows"]
+    valid_rows = [r for r in rows if r["valid_email"]]
+    invalid_rows = [r for r in rows if not r["valid_email"]]
+
+    if user.credits < len(valid_rows):
+        raise HTTPException(
+            status_code=402,
+            detail=(
+                f"Not enough credits. You have {user.credits}, "
+                f"but sending to {len(valid_rows)} students requires {len(valid_rows)} credits."
+            ),
+        )
+
+    if not user.encrypted_refresh_token:
+        raise HTTPException(status_code=400, detail="Gmail access not authorized. Please log in again.")
+
+    job = SendJob(
+        user_id=user.id,
+        filename=cached.get("filename"),
+        status="running",
+        total_rows=len(rows),
+        invalid_email_count=len(invalid_rows),
+    )
+    db.add(job)
+    db.commit()
+    db.refresh(job)
+
+    # Record invalid-email rows up front — they were never attempted.
+    for r in invalid_rows:
+        db.add(SendRecord(
+            job_id=job.id, email=r["email"], name=r["name"],
+            extra_data=json.dumps(r["extra"]),
+            status="invalid_email", error_message=r["reason"],
+        ))
+    db.commit()
+
+    refresh_token = crypto_utils.decrypt(user.encrypted_refresh_token)
+    creds = gmail_service.build_credentials(refresh_token)
+
+    sent_count = 0
+    failed_count = 0
+
+    for r in valid_rows:
+        format_values = {"name": r["name"] or r["email"], "email": r["email"], **r["extra"]}
+        try:
+            gmail_service.send_email(
+                creds=creds,
+                to_email=r["email"],
+                format_values=format_values,
+                subject_template=subject_template,
+                body_template=body_template,
+            )
+            db.add(SendRecord(
+                job_id=job.id, email=r["email"], name=r["name"],
+                extra_data=json.dumps(r["extra"]), status="sent",
+            ))
+            sent_count += 1
+            user.credits -= 1
+            db.commit()
+            # Gentle pacing to stay well under Gmail API rate limits.
+            time.sleep(0.15)
+        except Exception as e:
+            db.add(SendRecord(
+                job_id=job.id, email=r["email"], name=r["name"],
+                extra_data=json.dumps(r["extra"]), status="failed", error_message=str(e),
+            ))
+            failed_count += 1
+            db.commit()
+
+    job.status = "completed"
+    job.sent_count = sent_count
+    job.failed_count = failed_count
+    db.commit()
+
+    del _PREVIEW_CACHE[upload_token]
+
+    failed_records = (
+        db.query(SendRecord)
+        .filter(SendRecord.job_id == job.id, SendRecord.status != "sent")
+        .all()
+    )
+
+    return schemas.SendJobResult(
+        job_id=job.id,
+        status=job.status,
+        total_rows=job.total_rows,
+        sent_count=job.sent_count,
+        failed_count=job.failed_count,
+        invalid_email_count=job.invalid_email_count,
+        failed_rows=[
+            schemas.SendResultRow(
+                email=rec.email, name=rec.name, status=rec.status,
+                error_message=rec.error_message,
+            )
+            for rec in failed_records
+        ],
+        credits_remaining=user.credits,
+    )
+
+
+@app.get("/api/jobs", response_model=list[dict])
+def list_jobs(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    jobs = db.query(SendJob).filter(SendJob.user_id == user.id).order_by(SendJob.created_at.desc()).all()
+    return [
+        {
+            "id": j.id,
+            "filename": j.filename,
+            "status": j.status,
+            "total_rows": j.total_rows,
+            "sent_count": j.sent_count,
+            "failed_count": j.failed_count,
+            "invalid_email_count": j.invalid_email_count,
+            "created_at": j.created_at.isoformat() if j.created_at else None,
+        }
+        for j in jobs
+    ]

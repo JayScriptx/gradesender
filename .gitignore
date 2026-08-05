@@ -1,0 +1,21 @@
+# Environment secrets — never commit this
+.env
+
+# Python
+__pycache__/
+*.pyc
+venv/
+env/
+*.egg-info/
+
+# Database (local test data — don't commit)
+backend/gradesender.db
+*.db
+
+# OS junk
+.DS_Store
+Thumbs.db
+
+# Editor folders
+.vscode/
+.idea/

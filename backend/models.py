@@ -1,0 +1,64 @@
+import datetime
+from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Text, Boolean
+from sqlalchemy.orm import relationship
+
+from database import Base
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id = Column(Integer, primary_key=True, index=True)
+    email = Column(String, unique=True, index=True, nullable=False)
+    name = Column(String, nullable=True)
+    picture = Column(String, nullable=True)
+
+    # Encrypted Google OAuth refresh token, used to get fresh access tokens
+    # so we can send Gmail on the user's behalf without asking them to log
+    # in again every hour.
+    encrypted_refresh_token = Column(Text, nullable=True)
+
+    credits = Column(Integer, default=0, nullable=False)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+    jobs = relationship("SendJob", back_populates="user")
+
+
+class SendJob(Base):
+    """One CSV upload -> one batch send job."""
+    __tablename__ = "send_jobs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+
+    filename = Column(String, nullable=True)
+    status = Column(String, default="pending")  # pending, running, completed, failed
+    total_rows = Column(Integer, default=0)
+    sent_count = Column(Integer, default=0)
+    failed_count = Column(Integer, default=0)
+    invalid_email_count = Column(Integer, default=0)
+
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+    completed_at = Column(DateTime, nullable=True)
+
+    user = relationship("User", back_populates="jobs")
+    records = relationship("SendRecord", back_populates="job")
+
+
+class SendRecord(Base):
+    """Per-row outcome within a send job (for the 'failed list' the user sees)."""
+    __tablename__ = "send_records"
+
+    id = Column(Integer, primary_key=True, index=True)
+    job_id = Column(Integer, ForeignKey("send_jobs.id"), nullable=False)
+
+    email = Column(String, nullable=False)
+    name = Column(String, nullable=True)
+    # JSON-encoded dict of whatever extra columns this row's CSV had
+    # (score, grade, quiz scores, remarks, etc. — varies per upload).
+    extra_data = Column(Text, nullable=True)
+
+    status = Column(String, nullable=False)  # "sent", "failed", "invalid_email"
+    error_message = Column(Text, nullable=True)
+
+    job = relationship("SendJob", back_populates="records")
