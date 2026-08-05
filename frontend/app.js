@@ -1,6 +1,6 @@
 // Point this at your backend. During local dev with the default setup,
 // this matches backend/.env's BACKEND_BASE_URL.
-const API_BASE = "http://localhost:8000";
+const API_BASE = "https://gradesender-backend.onrender.com";
 
 const views = {
   login: document.getElementById("loginView"),
