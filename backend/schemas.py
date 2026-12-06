@@ -1,16 +1,15 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from typing import Optional, List, Dict
 
 
 class UserOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     email: str
     name: Optional[str]
     picture: Optional[str]
     credits: int
-
-    class Config:
-        from_attributes = True
 
 
 class ExtraColumn(BaseModel):
@@ -39,6 +38,12 @@ class CsvPreviewResponse(BaseModel):
     credits_available: int
     credits_required: int
     enough_credits: bool
+
+
+class SendRequest(BaseModel):
+    upload_token: str
+    subject_template: Optional[str] = None
+    body_template: Optional[str] = None
 
 
 class SendResultRow(BaseModel):

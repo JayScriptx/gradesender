@@ -94,6 +94,14 @@ def parse_and_validate_csv(file_bytes: bytes) -> Tuple[List[Dict], List[Dict]]:
 
     rows = []
     for i, raw_row in enumerate(reader, start=1):
+        # Skip completely blank lines (e.g. trailing empty rows from Excel/Sheets)
+        if all(
+            not (v or "").strip()
+            for k, v in raw_row.items()
+            if k is not None
+        ) and not any((v or "").strip() for v in (raw_row.get(None) or [])):
+            continue
+
         email = (raw_row.get(email_header) or "").strip()
         name = (raw_row.get(name_header) or "").strip()
         extra = {key: (raw_row.get(raw) or "").strip() for raw, key in extra_headers}
@@ -108,6 +116,9 @@ def parse_and_validate_csv(file_bytes: bytes) -> Tuple[List[Dict], List[Dict]]:
             "valid_email": valid,
             "reason": reason,
         })
+
+    if not rows:
+        raise CsvValidationError("The CSV file has headers but contains no student rows.")
 
     return rows, extra_columns
 

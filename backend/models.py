@@ -1,8 +1,12 @@
 import datetime
-from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Text, Boolean
+from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Text
 from sqlalchemy.orm import relationship
 
 from database import Base
+
+
+def _utcnow() -> datetime.datetime:
+    return datetime.datetime.now(datetime.timezone.utc)
 
 
 class User(Base):
@@ -19,7 +23,7 @@ class User(Base):
     encrypted_refresh_token = Column(Text, nullable=True)
 
     credits = Column(Integer, default=0, nullable=False)
-    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+    created_at = Column(DateTime, default=_utcnow)
 
     jobs = relationship("SendJob", back_populates="user")
 
@@ -38,7 +42,7 @@ class SendJob(Base):
     failed_count = Column(Integer, default=0)
     invalid_email_count = Column(Integer, default=0)
 
-    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+    created_at = Column(DateTime, default=_utcnow)
     completed_at = Column(DateTime, nullable=True)
 
     user = relationship("User", back_populates="jobs")

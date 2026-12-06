@@ -1,3 +1,4 @@
+import logging
 from fastapi import APIRouter, Request, Depends, HTTPException
 from fastapi.responses import RedirectResponse
 from authlib.integrations.starlette_client import OAuth
@@ -8,6 +9,7 @@ from database import get_db
 from models import User
 import crypto_utils
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 oauth = OAuth()
@@ -36,11 +38,12 @@ async def auth_callback(request: Request, db: Session = Depends(get_db)):
     try:
         token = await oauth.google.authorize_access_token(request)
     except Exception as e:
-        raise HTTPException(status_code=400, detail=f"OAuth failed: {e}")
+        logger.warning("Google OAuth callback failed: %s", e)
+        return RedirectResponse(f"{config.FRONTEND_BASE_URL}/?error=oauth_failed")
 
     userinfo = token.get("userinfo")
     if not userinfo:
-        raise HTTPException(status_code=400, detail="Could not fetch user info from Google")
+        return RedirectResponse(f"{config.FRONTEND_BASE_URL}/?error=missing_userinfo")
 
     email = userinfo["email"]
     name = userinfo.get("name")

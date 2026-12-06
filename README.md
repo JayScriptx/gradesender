@@ -88,7 +88,9 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 
 ## Part 2 — Run the app locally
 
-### Backend
+### Backend & Frontend (single service)
+FastAPI serves both the API and the static frontend from the same origin:
+
 ```bash
 cd backend
 python -m venv venv
@@ -97,17 +99,9 @@ pip install -r requirements.txt
 uvicorn main:app --reload --port 8000
 ```
 
-### Frontend
-The frontend is plain HTML/CSS/JS — no build step. Serve it with any static
-server, e.g.:
-```bash
-cd frontend
-python -m http.server 5500
-```
-Then open http://localhost:5500
+Then open http://localhost:8000
 
-Make sure `FRONTEND_BASE_URL` in `backend/.env` matches whatever port you
-serve the frontend on (CORS + post-login redirect depend on it).
+Make sure `FRONTEND_BASE_URL` in `backend/.env` matches `http://localhost:8000` (or wherever you host the frontend if deployed separately).
 
 ### Try it
 Use `sample_grades.csv` in the project root — it includes a few

@@ -29,11 +29,30 @@ async function api(path, options = {}) {
   return res.json();
 }
 
+const OAUTH_ERROR_MESSAGES = {
+  no_refresh_token: "Google did not grant offline access. Please sign in again and allow mail sending.",
+  oauth_failed: "Google sign-in was cancelled or failed. Please try again.",
+  missing_userinfo: "Could not retrieve your Google profile email. Please try again.",
+};
+
+function showLoginErrorFromUrl() {
+  const params = new URLSearchParams(window.location.search);
+  const code = params.get("error");
+  if (!code) return;
+
+  const box = document.getElementById("loginError");
+  box.textContent = OAUTH_ERROR_MESSAGES[code] || "Sign-in failed. Please try again.";
+  box.classList.remove("hidden");
+  window.history.replaceState({}, "", window.location.pathname);
+}
+
 async function init() {
+  showLoginErrorFromUrl();
   try {
     currentUser = await api("/api/me");
     renderUser();
     showView("upload");
+    loadJobs();
   } catch {
     showView("login");
   }
@@ -128,7 +147,7 @@ function renderPreview(preview) {
       <td>${row.row_number}</td>
       <td>${row.valid_email
         ? '<span class="status-badge status-ok">Valid</span>'
-        : `<span class="status-badge status-flag" title="${row.reason || ""}">Flagged</span>`}</td>
+        : `<span class="status-badge status-flag" title="${escapeHtml(row.reason || "")}">Flagged</span>`}</td>
       <td>${escapeHtml(row.email)}</td>
       <td>${escapeHtml(row.name || "")}</td>
     `;
@@ -148,7 +167,7 @@ function renderPreview(preview) {
 
   const placeholders = ["name", "email", ...preview.extra_columns.map(c => c.key)];
   document.getElementById("placeholderHint").innerHTML =
-    "Available placeholders: " + placeholders.map(p => `<code>{${p}}</code>`).join(", ");
+    "Available placeholders: " + placeholders.map(p => `<code>{${escapeHtml(p)}}</code>`).join(", ");
 
   const sendBtn = document.getElementById("sendBtn");
   sendBtn.disabled = !preview.enough_credits || preview.valid_rows === 0;
@@ -158,14 +177,56 @@ function renderPreview(preview) {
 }
 
 function escapeHtml(str) {
-  const div = document.createElement("div");
-  div.textContent = str;
-  return div.innerHTML;
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function csvCell(value) {
+  let str = String(value ?? "");
+  if (/^[=+\-@\t\r]/.test(str)) {
+    str = "'" + str;
+  }
+  return `"${str.replace(/"/g, '""')}"`;
+}
+
+async function loadJobs() {
+  const block = document.getElementById("historyBlock");
+  const tbody = document.getElementById("historyTableBody");
+  try {
+    const jobs = await api("/api/jobs");
+    if (!jobs.length) {
+      block.classList.add("hidden");
+      return;
+    }
+    tbody.innerHTML = "";
+    jobs.slice(0, 10).forEach(job => {
+      const tr = document.createElement("tr");
+      const when = job.created_at ? new Date(job.created_at).toLocaleString() : "";
+      tr.innerHTML = `
+        <td>${escapeHtml(when)}</td>
+        <td>${escapeHtml(job.filename || "roster.csv")}</td>
+        <td>${escapeHtml(job.status)}</td>
+        <td>${job.sent_count}</td>
+        <td>${job.failed_count}</td>
+        <td>${job.invalid_email_count}</td>
+      `;
+      tbody.appendChild(tr);
+    });
+    block.classList.remove("hidden");
+  } catch {
+    block.classList.add("hidden");
+  }
 }
 
 // ===== Send =====
 document.getElementById("sendBtn").addEventListener("click", async () => {
   if (!currentPreview) return;
+  const sendBtn = document.getElementById("sendBtn");
+  sendBtn.disabled = true;
   showView("sending");
 
   const subject = document.getElementById("subjectInput").value;
@@ -183,8 +244,10 @@ document.getElementById("sendBtn").addEventListener("click", async () => {
     });
     renderResults(result);
     showView("results");
+    loadJobs();
   } catch (e) {
     showView("upload");
+    sendBtn.disabled = !currentPreview.enough_credits || currentPreview.valid_rows === 0;
     const errBox = document.getElementById("uploadError");
     errBox.textContent = e.message;
     errBox.classList.remove("hidden");
@@ -226,9 +289,13 @@ function renderResults(result) {
 document.getElementById("downloadFailedBtn").addEventListener("click", () => {
   const header = "email,name,reason\n";
   const csv = header + lastFailedRows
-    .map(r => `${r.email},${r.name || ""},"${(r.error_message || r.status || "").replace(/"/g, '""')}"`)
+    .map(r => [
+      csvCell(r.email),
+      csvCell(r.name || ""),
+      csvCell(r.error_message || r.status || ""),
+    ].join(","))
     .join("\n");
-  const blob = new Blob([csv], { type: "text/csv" });
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
