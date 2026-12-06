@@ -76,6 +76,23 @@ document.getElementById("logoutBtn").addEventListener("click", async () => {
   showView("login");
 });
 
+// ===== Sample CSV download =====
+document.getElementById("downloadSampleBtn").addEventListener("click", () => {
+  const sampleCsv = [
+    "email,name,score,grade,remarks",
+    "juan.delacruz@gmail.com,Juan Dela Cruz,92,A,Great work",
+    "maria.santos@gmail.com,Maria Santos,88,B+,Keep it up",
+    "pedro.reyes@gmail.com,Pedro Reyes,75,C,Needs review",
+  ].join("\n");
+  const blob = new Blob([sampleCsv], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "sample_grades.csv";
+  a.click();
+  URL.revokeObjectURL(url);
+});
+
 // ===== Upload / dropzone =====
 const dropzone = document.getElementById("dropzone");
 const fileInput = document.getElementById("fileInput");
