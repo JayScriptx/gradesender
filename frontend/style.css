@@ -308,6 +308,7 @@ main {
 
 /* ===== Sending view ===== */
 .sending-box { text-align: center; padding: 90px 0; }
+.sending-box .hero-note { margin-left: auto; margin-right: auto; }
 .stamp-spin {
   font-size: 2.6rem;
   display: inline-block;
