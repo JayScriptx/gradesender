@@ -178,19 +178,18 @@ def _load_app_for_test(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("BACKEND_BASE_URL", "http://localhost:8000")
     monkeypatch.setenv("FRONTEND_BASE_URL", "http://localhost:8000")
 
-    import config
-    import crypto_utils
-    import database
-    import models
-    import auth
-    import main
+    def _import_or_reload(name: str):
+        if name in sys.modules:
+            return importlib.reload(sys.modules[name])
+        return importlib.import_module(name)
 
-    importlib.reload(config)
+    _import_or_reload("config")
+    crypto_utils = _import_or_reload("crypto_utils")
     crypto_utils._fernet = None
-    importlib.reload(database)
-    importlib.reload(models)
-    importlib.reload(auth)
-    importlib.reload(main)
+    database = _import_or_reload("database")
+    models = _import_or_reload("models")
+    _import_or_reload("auth")
+    main = _import_or_reload("main")
 
     return main, models, database, crypto_utils, TestClient(main.app)
 
@@ -334,3 +333,22 @@ def test_insufficient_credits_and_credential_failure_refunds(tmp_path, monkeypat
     jobs = client.get("/api/jobs").json()
     assert jobs[0]["status"] == "failed"
     assert jobs[0]["completed_at"] is not None
+
+
+def test_database_url_normalization_for_postgres(tmp_path, monkeypatch):
+    pytest.importorskip("sqlalchemy")
+    pytest.importorskip("psycopg2")
+
+    monkeypatch.setenv("DATABASE_URL", "postgres://user:pass@localhost:5432/neondb?sslmode=require")
+    import config
+    import database
+
+    importlib.reload(config)
+    importlib.reload(database)
+    try:
+        assert database.DATABASE_URL == "postgresql://user:pass@localhost:5432/neondb?sslmode=require"
+        assert database.engine.pool._pre_ping is True
+    finally:
+        monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'restore.db'}")
+        importlib.reload(config)
+        importlib.reload(database)

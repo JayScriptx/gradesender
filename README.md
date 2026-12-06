@@ -184,7 +184,9 @@ attempted — so no credits are spent on them.
 - **Preview cache is in-memory** (`_PREVIEW_CACHE` in `main.py`). Fine for a
   single server process; move to Redis or the database if you run multiple
   workers.
-- **Database is SQLite.** Swap `DATABASE_URL` in `database.py` for Postgres
-  when you're ready for production.
+- **Database defaults to SQLite.** For production (e.g. Render + Neon),
+  set `DATABASE_URL` in `.env` or your host environment variables to your
+  PostgreSQL connection string (`psycopg2-binary` is already included, with
+  `pool_pre_ping=True` for serverless Postgres).
 - Gmail API has sending limits (500/day for regular Gmail accounts, higher
   for Google Workspace) — worth surfacing to users if they approach it.
