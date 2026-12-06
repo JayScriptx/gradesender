@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GradeSender Admin</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Special+Elite&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<div class="grain"></div>
+
+<header class="topbar">
+  <div class="brand">
+    <a href="/" style="display:flex;align-items:center;gap:10px;text-decoration:none;color:inherit;">
+      <span class="brand-mark">G</span>
+      <span class="brand-word">GradeSender &mdash; Admin</span>
+    </a>
+  </div>
+  <div id="adminHeaderActions" class="user-box hidden">
+    <a href="/" class="link-btn">Back to app</a>
+    <button id="adminLogoutBtn" class="link-btn">Lock admin</button>
+  </div>
+</header>
+
+<main>
+  <!-- ===== PASSCODE GATE ===== -->
+  <section id="adminGate" class="admin-gate">
+    <p class="eyebrow">Restricted</p>
+    <h2>Enter security pass</h2>
+    <p class="hero-note" style="margin-top:0;margin-bottom:16px;">Unlock credit management, GCash QR settings, and purchase approvals.</p>
+    <form id="adminLoginForm">
+      <input type="password" id="adminPassInput" placeholder="Security pass" autocomplete="current-password" required>
+      <div id="adminLoginError" class="alert alert-error hidden"></div>
+      <button type="submit" class="stamp-btn stamp-btn-send" style="margin-top:16px;">Unlock Admin</button>
+    </form>
+  </section>
+
+  <!-- ===== ADMIN DASHBOARD ===== -->
+  <section id="adminDashboard" class="hidden">
+    <div id="adminAlert" class="alert hidden"></div>
+
+    <div class="admin-section" style="margin-top:0;">
+      <div class="panel-head" style="margin-bottom:14px;">
+        <div>
+          <p class="eyebrow">Purchase Approvals</p>
+          <h3>GCash Purchase Requests</h3>
+        </div>
+        <button id="refreshAdminBtn" class="link-btn">Refresh</button>
+      </div>
+      <div id="requestsGrid" class="requests-grid"></div>
+      <p id="noRequestsNote" class="hero-note hidden">No purchase requests yet.</p>
+    </div>
+
+    <div class="admin-section admin-two-col">
+      <div class="admin-panel">
+        <p class="eyebrow">Manual Override</p>
+        <h3>Add or Set User Credits</h3>
+        <form id="adjustCreditsForm">
+          <label for="adjustEmail">User Email</label>
+          <input type="email" id="adjustEmail" class="admin-field" placeholder="teacher@gmail.com" required>
+
+          <label for="adjustMode">Action</label>
+          <div class="admin-inline">
+            <select id="adjustMode" class="admin-field" style="width:130px;">
+              <option value="add">Add (+)</option>
+              <option value="set">Set (=)</option>
+            </select>
+            <input type="number" id="adjustAmount" class="admin-field" min="0" placeholder="100" required>
+          </div>
+
+          <label for="adjustNote">History Note (optional)</label>
+          <input type="text" id="adjustNote" class="admin-field" placeholder="e.g. Successfully purchased Pro Plan - 1000 credits added">
+
+          <button type="submit" class="stamp-btn stamp-btn-send" style="margin-top:16px;">Update Credits</button>
+        </form>
+      </div>
+
+      <div class="admin-panel">
+        <p class="eyebrow">Payment QR</p>
+        <h3>GCash QR Code</h3>
+        <div id="adminQrPreview" class="gcash-qr-wrap" style="margin-bottom:14px;">
+          <p class="hero-note" style="margin:0;">No GCash QR uploaded yet.</p>
+        </div>
+        <form id="qrUploadForm">
+          <input type="file" id="qrFileInput" accept="image/png,image/jpeg,image/webp,image/gif" class="admin-field" required>
+          <button type="submit" class="stamp-btn stamp-btn-send" style="margin-top:12px;">Upload / Replace QR</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="admin-section">
+      <p class="eyebrow">Directory</p>
+      <h3>Users (click a row to select email)</h3>
+      <div class="table-wrap">
+        <table class="roster-table">
+          <thead>
+            <tr>
+              <th>Email</th>
+              <th>Name</th>
+              <th>Credits</th>
+            </tr>
+          </thead>
+          <tbody id="adminUsersBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script src="/admin.js"></script>
+</body>
+</html>

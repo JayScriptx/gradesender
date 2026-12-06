@@ -20,7 +20,9 @@
   <div id="userBox" class="user-box hidden">
     <img id="userPic" class="user-pic" src="" alt="">
     <span id="userName"></span>
-    <span class="credit-pill"><strong id="creditCount">0</strong> credits</span>
+    <button type="button" id="creditPillBtn" class="credit-pill credit-pill-btn" title="Click to view pricing and add credits">
+      <strong id="creditCount">0</strong> credits <span class="credit-plus">+</span>
+    </button>
     <button id="logoutBtn" class="link-btn">Sign out</button>
   </div>
 </header>
@@ -49,7 +51,7 @@
     <div class="panel-head">
       <div>
         <p class="eyebrow">Step 1 of 2</p>
-        <h2>Load the roster</h2>
+        <h2>Load the student grades</h2>
       </div>
     </div>
 
@@ -117,24 +119,14 @@
       <button id="sendBtn" class="stamp-btn stamp-btn-send">Send grades to valid recipients</button>
     </div>
 
-    <details id="historyBlock" class="template-editor hidden">
-      <summary>Recent send history</summary>
-      <div class="table-wrap" style="margin-top: 14px;">
-        <table class="roster-table">
-          <thead>
-            <tr>
-              <th>Date</th>
-              <th>File</th>
-              <th>Status</th>
-              <th>Sent</th>
-              <th>Failed</th>
-              <th>Flagged</th>
-            </tr>
-          </thead>
+    <section id="historySection" class="history-section hidden">
+      <h3 class="history-heading">History</h3>
+      <div class="table-wrap history-wrap">
+        <table class="roster-table history-table">
           <tbody id="historyTableBody"></tbody>
         </table>
       </div>
-    </details>
+    </section>
   </section>
 
   <!-- ===== SENDING VIEW ===== -->
@@ -192,6 +184,42 @@
   </section>
 
 </main>
+
+<!-- ===== PRICING & GCASH PURCHASE MODAL ===== -->
+<div id="pricingModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="pricingModalTitle">
+  <div class="modal-card">
+    <div class="modal-head">
+      <div>
+        <p class="eyebrow">Credits &amp; Pricing</p>
+        <h2 id="pricingModalTitle">Top up your credits</h2>
+      </div>
+      <button type="button" id="closePricingModalBtn" class="modal-close" aria-label="Close">&times;</button>
+    </div>
+
+    <div id="pricingFeedback" class="alert hidden"></div>
+
+    <div id="pricingPlansStep">
+      <div id="pricingGrid" class="pricing-grid"></div>
+      <div id="myRequestsBlock" class="my-requests hidden">
+        <p class="eyebrow" style="margin-top: 22px;">Recent purchase requests</p>
+        <div id="myRequestsList" class="my-requests-list"></div>
+      </div>
+    </div>
+
+    <div id="gcashPayStep" class="hidden">
+      <button type="button" id="backToPlansBtn" class="link-btn" style="margin-bottom: 14px;">&larr; Back to plans</button>
+      <div id="selectedPlanBanner" class="selected-plan-banner"></div>
+      <div class="gcash-box">
+        <div id="gcashQrWrap" class="gcash-qr-wrap"></div>
+        <form id="gcashConfirmForm" class="gcash-form">
+          <label for="gcashRefInput">GCash Reference Number</label>
+          <input type="text" id="gcashRefInput" placeholder="e.g. 9012345678901" required minlength="3" maxlength="80">
+          <button type="submit" id="confirmPurchaseBtn" class="stamp-btn stamp-btn-send" style="margin-top: 14px;">Confirm</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
 
 <footer class="site-footer">
   <p>Jayscript &copy; 2026</p>

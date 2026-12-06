@@ -52,7 +52,7 @@ async function init() {
     currentUser = await api("/api/me");
     renderUser();
     showView("upload");
-    loadJobs();
+    loadHistory();
   } catch {
     showView("login");
   }
@@ -193,32 +193,41 @@ function csvCell(value) {
   return `"${str.replace(/"/g, '""')}"`;
 }
 
-async function loadJobs() {
-  const block = document.getElementById("historyBlock");
+async function loadHistory() {
+  const section = document.getElementById("historySection");
   const tbody = document.getElementById("historyTableBody");
   try {
-    const jobs = await api("/api/jobs");
-    if (!jobs.length) {
-      block.classList.add("hidden");
+    const items = await api("/api/history");
+    if (!items.length) {
+      section.classList.add("hidden");
       return;
     }
     tbody.innerHTML = "";
-    jobs.slice(0, 10).forEach(job => {
+    items.slice(0, 20).forEach(item => {
       const tr = document.createElement("tr");
-      const when = job.created_at ? new Date(job.created_at).toLocaleString() : "";
-      tr.innerHTML = `
-        <td>${escapeHtml(when)}</td>
-        <td>${escapeHtml(job.filename || "roster.csv")}</td>
-        <td>${escapeHtml(job.status)}</td>
-        <td>${job.sent_count}</td>
-        <td>${job.failed_count}</td>
-        <td>${job.invalid_email_count}</td>
-      `;
+      const creditsText = item.credits_left !== null && item.credits_left !== undefined
+        ? `${item.credits_left} credits left`
+        : "";
+      if (item.type === "credit") {
+        tr.classList.add("history-credit-row");
+        tr.innerHTML = `
+          <td colspan="4">${escapeHtml(item.description)}</td>
+          <td>${escapeHtml(creditsText)}</td>
+        `;
+      } else {
+        tr.innerHTML = `
+          <td>${escapeHtml(item.filename || "roster.csv")}</td>
+          <td>${item.sent_count} sent</td>
+          <td>${item.failed_count} Failed</td>
+          <td>${item.invalid_email_count} Invalid Address</td>
+          <td>${escapeHtml(creditsText)}</td>
+        `;
+      }
       tbody.appendChild(tr);
     });
-    block.classList.remove("hidden");
+    section.classList.remove("hidden");
   } catch {
-    block.classList.add("hidden");
+    section.classList.add("hidden");
   }
 }
 
@@ -244,7 +253,7 @@ document.getElementById("sendBtn").addEventListener("click", async () => {
     });
     renderResults(result);
     showView("results");
-    loadJobs();
+    loadHistory();
   } catch (e) {
     showView("upload");
     sendBtn.disabled = !currentPreview.enough_credits || currentPreview.valid_rows === 0;
@@ -310,6 +319,155 @@ document.getElementById("newUploadBtn").addEventListener("click", () => {
   document.getElementById("previewBlock").classList.add("hidden");
   document.getElementById("uploadError").classList.add("hidden");
   showView("upload");
+  loadHistory();
+});
+
+// ===== Credits Pricing & GCash Purchase Modal =====
+const pricingModal = document.getElementById("pricingModal");
+const pricingPlansStep = document.getElementById("pricingPlansStep");
+const gcashPayStep = document.getElementById("gcashPayStep");
+const pricingFeedback = document.getElementById("pricingFeedback");
+let pricingData = null;
+let selectedPlan = null;
+
+function setPricingFeedback(message, type = "ok") {
+  if (!message) {
+    pricingFeedback.classList.add("hidden");
+    pricingFeedback.textContent = "";
+    return;
+  }
+  pricingFeedback.className = `alert ${type === "error" ? "alert-error" : "alert-ok"}`;
+  pricingFeedback.textContent = message;
+  pricingFeedback.classList.remove("hidden");
+}
+
+function showPlansStep() {
+  selectedPlan = null;
+  gcashPayStep.classList.add("hidden");
+  pricingPlansStep.classList.remove("hidden");
+}
+
+function openGcashStep(plan) {
+  selectedPlan = plan;
+  setPricingFeedback("");
+  pricingPlansStep.classList.add("hidden");
+  gcashPayStep.classList.remove("hidden");
+
+  document.getElementById("selectedPlanBanner").innerHTML = `
+    <strong>${escapeHtml(plan.name)}</strong>
+    <span>&#8369;${plan.amount_php} &mdash; ${plan.credits} credits</span>
+  `;
+
+  const qrWrap = document.getElementById("gcashQrWrap");
+  if (pricingData && pricingData.gcash_qr_url) {
+    qrWrap.innerHTML = `
+      <img src="${escapeHtml(pricingData.gcash_qr_url)}" alt="GCash QR Code" class="gcash-qr-img">
+      <p class="hero-note" style="margin: 8px auto 0;">Scan with GCash, pay &#8369;${plan.amount_php}, then enter your reference number below.</p>
+    `;
+  } else {
+    qrWrap.innerHTML = `
+      <div class="alert alert-error">GCash QR code is not uploaded yet. Please contact the admin.</div>
+    `;
+  }
+
+  document.getElementById("gcashRefInput").value = "";
+}
+
+async function loadPricingAndRequests() {
+  const [pricing, myReqs] = await Promise.all([
+    api("/api/pricing"),
+    api("/api/purchase-requests").catch(() => []),
+  ]);
+  pricingData = pricing;
+
+  const grid = document.getElementById("pricingGrid");
+  grid.innerHTML = "";
+  pricing.plans.forEach(plan => {
+    const card = document.createElement("div");
+    card.className = "pricing-card";
+    card.innerHTML = `
+      <div class="pricing-tier">${escapeHtml(plan.name)}</div>
+      <div class="pricing-price">&#8369;${plan.amount_php} <span>- ${plan.credits} credits</span></div>
+      <p class="pricing-desc">${escapeHtml(plan.description)}</p>
+      <button type="button" class="stamp-btn pricing-buy-btn">Purchase</button>
+    `;
+    card.querySelector(".pricing-buy-btn").addEventListener("click", () => openGcashStep(plan));
+    grid.appendChild(card);
+  });
+
+  const reqBlock = document.getElementById("myRequestsBlock");
+  const reqList = document.getElementById("myRequestsList");
+  if (!myReqs.length) {
+    reqBlock.classList.add("hidden");
+  } else {
+    reqList.innerHTML = "";
+    myReqs.slice(0, 5).forEach(r => {
+      const row = document.createElement("div");
+      row.className = "my-request-row";
+      row.innerHTML = `
+        <span>${escapeHtml(r.plan_name)} (&#8369;${r.amount_php} / ${r.credits} credits) &mdash; Ref: <code>${escapeHtml(r.reference_number)}</code></span>
+        <span class="status-badge ${r.status === "approved" ? "status-ok" : r.status === "rejected" ? "status-flag" : "status-pending"}">${escapeHtml(r.status)}</span>
+      `;
+      reqList.appendChild(row);
+    });
+    reqBlock.classList.remove("hidden");
+  }
+}
+
+document.getElementById("creditPillBtn").addEventListener("click", async () => {
+  setPricingFeedback("");
+  showPlansStep();
+  pricingModal.classList.remove("hidden");
+  try {
+    await loadPricingAndRequests();
+  } catch (e) {
+    setPricingFeedback(e.message, "error");
+  }
+});
+
+document.getElementById("closePricingModalBtn").addEventListener("click", () => {
+  pricingModal.classList.add("hidden");
+});
+
+pricingModal.addEventListener("click", e => {
+  if (e.target === pricingModal) pricingModal.classList.add("hidden");
+});
+
+document.getElementById("backToPlansBtn").addEventListener("click", () => {
+  setPricingFeedback("");
+  showPlansStep();
+});
+
+document.getElementById("gcashConfirmForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  if (!selectedPlan) return;
+  const refInput = document.getElementById("gcashRefInput");
+  const btn = document.getElementById("confirmPurchaseBtn");
+  const reference = refInput.value.trim();
+  if (!reference) return;
+
+  btn.disabled = true;
+  setPricingFeedback("");
+  try {
+    await api("/api/purchase-requests", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        plan_id: selectedPlan.id,
+        reference_number: reference,
+      }),
+    });
+    showPlansStep();
+    await loadPricingAndRequests();
+    setPricingFeedback(
+      "Purchase request submitted! Your credits will be added once the admin reviews your reference number.",
+      "ok"
+    );
+  } catch (err) {
+    setPricingFeedback(err.message, "error");
+  } finally {
+    btn.disabled = false;
+  }
 });
 
 init();

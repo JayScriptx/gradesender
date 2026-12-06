@@ -41,6 +41,7 @@ class SendJob(Base):
     sent_count = Column(Integer, default=0)
     failed_count = Column(Integer, default=0)
     invalid_email_count = Column(Integer, default=0)
+    credits_remaining = Column(Integer, nullable=True)
 
     created_at = Column(DateTime, default=_utcnow)
     completed_at = Column(DateTime, nullable=True)
@@ -66,3 +67,47 @@ class SendRecord(Base):
     error_message = Column(Text, nullable=True)
 
     job = relationship("SendJob", back_populates="records")
+
+
+class PurchaseRequest(Base):
+    """GCash credit purchase submitted by a user and reviewed on /admin."""
+    __tablename__ = "purchase_requests"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+
+    plan_id = Column(String, nullable=False)
+    plan_name = Column(String, nullable=False)
+    amount_php = Column(Integer, nullable=False)
+    credits = Column(Integer, nullable=False)
+    reference_number = Column(String, nullable=False)
+
+    status = Column(String, default="pending", nullable=False)  # pending, approved, rejected
+    created_at = Column(DateTime, default=_utcnow)
+    reviewed_at = Column(DateTime, nullable=True)
+
+    user = relationship("User")
+
+
+class CreditEvent(Base):
+    """User-visible credit additions (approved purchases, admin grants) shown in History."""
+    __tablename__ = "credit_events"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+
+    description = Column(String, nullable=False)
+    credits_delta = Column(Integer, nullable=False)
+    credits_after = Column(Integer, nullable=False)
+    created_at = Column(DateTime, default=_utcnow)
+
+    user = relationship("User")
+
+
+class AppSetting(Base):
+    """Persistent key-value settings stored in the DB (e.g. GCash QR image)."""
+    __tablename__ = "app_settings"
+
+    key = Column(String, primary_key=True)
+    value = Column(Text, nullable=True)
+    updated_at = Column(DateTime, default=_utcnow, onupdate=_utcnow)

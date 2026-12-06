@@ -10,16 +10,18 @@ from fastapi import FastAPI, Depends, UploadFile, File, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
+from sqlalchemy import inspect, text
 from sqlalchemy.orm import Session
 
 import config
 from database import get_db, engine, Base
-from models import User, SendJob, SendRecord
+from models import User, SendJob, SendRecord, PurchaseRequest, CreditEvent
 import schemas
 import csv_utils
 import gmail_service
 import crypto_utils
 from auth import router as auth_router, get_current_user
+from admin import router as admin_router, get_gcash_qr_data_url
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +53,19 @@ def build_default_templates(extra_columns: list[dict]) -> tuple[str, str]:
 
 Base.metadata.create_all(bind=engine)
 
+
+def _ensure_schema_columns() -> None:
+    """Safely add columns introduced after initial DB creation (SQLite & Postgres)."""
+    inspector = inspect(engine)
+    if "send_jobs" in inspector.get_table_names():
+        cols = {c["name"] for c in inspector.get_columns("send_jobs")}
+        if "credits_remaining" not in cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE send_jobs ADD COLUMN credits_remaining INTEGER"))
+
+
+_ensure_schema_columns()
+
 app = FastAPI(title="GradeSender API")
 
 # In production, frontend and backend live on different domains
@@ -75,6 +90,7 @@ app.add_middleware(
 )
 
 app.include_router(auth_router)
+app.include_router(admin_router)
 
 # In-memory store for previewed-but-not-yet-sent CSVs, keyed by upload_token.
 # For a production deployment with multiple server processes, move this to
@@ -281,17 +297,21 @@ def send_grades(
                 db.commit()
     except HTTPException:
         _refund_credits(db, user.id, needed_credits - sent_count)
+        credits_after = db.query(User.credits).filter(User.id == user.id).scalar() or 0
         job.status = "failed"
         job.sent_count = sent_count
         job.failed_count = failed_count
+        job.credits_remaining = credits_after
         job.completed_at = _utcnow()
         db.commit()
         raise
     except Exception:
         _refund_credits(db, user.id, needed_credits - sent_count)
+        credits_after = db.query(User.credits).filter(User.id == user.id).scalar() or 0
         job.status = "failed"
         job.sent_count = sent_count
         job.failed_count = failed_count
+        job.credits_remaining = credits_after
         job.completed_at = _utcnow()
         db.commit()
         raise
@@ -303,6 +323,7 @@ def send_grades(
     job.status = "completed"
     job.sent_count = sent_count
     job.failed_count = failed_count
+    job.credits_remaining = credits_remaining
     job.completed_at = _utcnow()
     db.commit()
 
@@ -330,6 +351,132 @@ def send_grades(
     )
 
 
+def _sortable_utc(dt: datetime.datetime | None) -> datetime.datetime:
+    if dt is None:
+        return datetime.datetime.min.replace(tzinfo=datetime.timezone.utc)
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=datetime.timezone.utc)
+    return dt
+
+
+@app.get("/api/pricing")
+def get_pricing(db: Session = Depends(get_db)):
+    return {
+        "plans": config.CREDIT_PLANS,
+        "gcash_qr_url": get_gcash_qr_data_url(db),
+    }
+
+
+@app.post("/api/purchase-requests")
+def create_purchase_request(
+    payload: schemas.PurchaseRequestCreate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    plan = next((p for p in config.CREDIT_PLANS if p["id"] == payload.plan_id), None)
+    if not plan:
+        raise HTTPException(status_code=400, detail="Invalid credit plan selected.")
+
+    reference = payload.reference_number.strip()
+    if len(reference) < 3 or len(reference) > 80:
+        raise HTTPException(
+            status_code=400,
+            detail="Please enter a valid GCash reference number (3–80 characters).",
+        )
+
+    req = PurchaseRequest(
+        user_id=user.id,
+        plan_id=plan["id"],
+        plan_name=plan["name"],
+        amount_php=plan["amount_php"],
+        credits=plan["credits"],
+        reference_number=reference,
+        status="pending",
+    )
+    db.add(req)
+    db.commit()
+    db.refresh(req)
+
+    return {
+        "ok": True,
+        "id": req.id,
+        "plan_name": req.plan_name,
+        "amount_php": req.amount_php,
+        "credits": req.credits,
+        "reference_number": req.reference_number,
+        "status": req.status,
+    }
+
+
+@app.get("/api/purchase-requests")
+def list_my_purchase_requests(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    reqs = (
+        db.query(PurchaseRequest)
+        .filter(PurchaseRequest.user_id == user.id)
+        .order_by(PurchaseRequest.created_at.desc())
+        .all()
+    )
+    return [
+        {
+            "id": r.id,
+            "plan_name": r.plan_name,
+            "amount_php": r.amount_php,
+            "credits": r.credits,
+            "reference_number": r.reference_number,
+            "status": r.status,
+            "created_at": _sortable_utc(r.created_at).isoformat(),
+        }
+        for r in reqs
+    ]
+
+
+@app.get("/api/history")
+def list_history(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    jobs = db.query(SendJob).filter(SendJob.user_id == user.id).all()
+    events = db.query(CreditEvent).filter(CreditEvent.user_id == user.id).all()
+
+    items = []
+    for j in jobs:
+        dt = _sortable_utc(j.created_at)
+        items.append(
+            (
+                dt,
+                {
+                    "type": "send",
+                    "id": j.id,
+                    "filename": j.filename or "roster.csv",
+                    "status": j.status,
+                    "sent_count": j.sent_count,
+                    "failed_count": j.failed_count,
+                    "invalid_email_count": j.invalid_email_count,
+                    "credits_left": j.credits_remaining,
+                    "created_at": dt.isoformat(),
+                },
+            )
+        )
+    for ev in events:
+        dt = _sortable_utc(ev.created_at)
+        items.append(
+            (
+                dt,
+                {
+                    "type": "credit",
+                    "id": ev.id,
+                    "description": ev.description,
+                    "credits_delta": ev.credits_delta,
+                    "credits_left": ev.credits_after,
+                    "created_at": dt.isoformat(),
+                },
+            )
+        )
+
+    items.sort(key=lambda pair: pair[0], reverse=True)
+    return [entry for _, entry in items]
+
+
 @app.get("/api/jobs", response_model=list[dict])
 def list_jobs(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     jobs = db.query(SendJob).filter(SendJob.user_id == user.id).order_by(SendJob.created_at.desc()).all()
@@ -342,6 +489,7 @@ def list_jobs(user: User = Depends(get_current_user), db: Session = Depends(get_
             "sent_count": j.sent_count,
             "failed_count": j.failed_count,
             "invalid_email_count": j.invalid_email_count,
+            "credits_remaining": j.credits_remaining,
             "created_at": j.created_at.isoformat() if j.created_at else None,
             "completed_at": j.completed_at.isoformat() if j.completed_at else None,
         }

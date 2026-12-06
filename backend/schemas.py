@@ -62,3 +62,19 @@ class SendJobResult(BaseModel):
     invalid_email_count: int
     failed_rows: List[SendResultRow]
     credits_remaining: int
+
+
+class PurchaseRequestCreate(BaseModel):
+    plan_id: str
+    reference_number: str
+
+
+class AdminLoginRequest(BaseModel):
+    passcode: str
+
+
+class AdminAdjustCreditsRequest(BaseModel):
+    email: str
+    amount: int
+    mode: str = "add"  # "add" or "set"
+    note: Optional[str] = None

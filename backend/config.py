@@ -35,8 +35,34 @@ TOKEN_ENCRYPTION_KEY = os.getenv("TOKEN_ENCRYPTION_KEY", "")
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./gradesender.db")
 
 STARTING_CREDITS = int(os.getenv("STARTING_CREDITS", "50"))
+ADMIN_PASSCODE = os.getenv("ADMIN_PASSCODE", "14344")
 MAX_CSV_BYTES = int(os.getenv("MAX_CSV_BYTES", str(5 * 1024 * 1024)))
+MAX_QR_BYTES = int(os.getenv("MAX_QR_BYTES", str(2 * 1024 * 1024)))
 PREVIEW_TTL_SECONDS = int(os.getenv("PREVIEW_TTL_SECONDS", "3600"))
+
+CREDIT_PLANS = [
+    {
+        "id": "starter",
+        "name": "Starter Plan",
+        "amount_php": 100,
+        "credits": 200,
+        "description": "Great for a single class section or quick quiz batch.",
+    },
+    {
+        "id": "standard",
+        "name": "Standard Plan",
+        "amount_php": 200,
+        "credits": 500,
+        "description": "Built for midterms, finals, or multiple class sections.",
+    },
+    {
+        "id": "pro",
+        "name": "Pro Plan",
+        "amount_php": 300,
+        "credits": 1000,
+        "description": "Best value for full-semester grading across all classes.",
+    },
+]
 
 GOOGLE_SCOPES = [
     "openid",

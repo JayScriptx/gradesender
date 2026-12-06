@@ -352,3 +352,104 @@ def test_database_url_normalization_for_postgres(tmp_path, monkeypatch):
         monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'restore.db'}")
         importlib.reload(config)
         importlib.reload(database)
+
+
+def test_pricing_purchase_admin_approval_qr_and_history(tmp_path, monkeypatch):
+    main, models, database, crypto_utils, client = _load_app_for_test(tmp_path, monkeypatch)
+
+    db = database.SessionLocal()
+    user = models.User(
+        email="teacher@example.com",
+        name="Teacher One",
+        encrypted_refresh_token=crypto_utils.encrypt("fake-refresh"),
+        credits=10,
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    user_id = user.id
+    db.close()
+
+    def _override_user():
+        s = database.SessionLocal()
+        try:
+            yield s.query(models.User).filter(models.User.id == user_id).first()
+        finally:
+            s.close()
+
+    main.app.dependency_overrides[main.get_current_user] = _override_user
+
+    # /admin page loads and admin API requires passcode
+    assert client.get("/admin").status_code == 200
+    assert client.get("/api/admin/dashboard").status_code == 401
+    assert client.post("/api/admin/login", json={"passcode": "00000"}).status_code == 401
+    assert client.post("/api/admin/login", json={"passcode": "14344"}).status_code == 200
+
+    # Admin uploads GCash QR code
+    png_stub = b"\x89PNG\r\n\x1a\nfake-qr"
+    qr_res = client.post(
+        "/api/admin/gcash-qr",
+        files={"file": ("qr.png", png_stub, "image/png")},
+    )
+    assert qr_res.status_code == 200
+    assert qr_res.json()["gcash_qr_url"].startswith("data:image/png;base64,")
+
+    pricing = client.get("/api/pricing").json()
+    assert len(pricing["plans"]) == 3
+    assert pricing["gcash_qr_url"].startswith("data:image/png;base64,")
+
+    # User submits Pro Plan purchase request
+    req_res = client.post(
+        "/api/purchase-requests",
+        json={"plan_id": "pro", "reference_number": "GCASH-99887766"},
+    )
+    assert req_res.status_code == 200
+    req_id = req_res.json()["id"]
+
+    # Admin sees request in dashboard and accepts it
+    dash = client.get("/api/admin/dashboard").json()
+    assert len(dash["requests"]) == 1
+    assert dash["requests"][0]["reference_number"] == "GCASH-99887766"
+
+    accept_res = client.post(f"/api/admin/purchase-requests/{req_id}/accept")
+    assert accept_res.status_code == 200
+    assert accept_res.json()["new_credits"] == 1010
+
+    # Double-accept is rejected
+    assert client.post(f"/api/admin/purchase-requests/{req_id}/accept").status_code == 409
+
+    # Admin manual credit adjustment
+    adj_res = client.post(
+        "/api/admin/credits",
+        json={"email": "teacher@example.com", "mode": "add", "amount": 50},
+    )
+    assert adj_res.status_code == 200
+    assert adj_res.json()["credits"] == 1060
+
+    # Send a CSV and confirm history shows both send job and purchase credit event
+    monkeypatch.setattr(main.gmail_service, "build_credentials", lambda rt: object())
+    monkeypatch.setattr(main.gmail_service, "build_gmail_service", lambda creds: object())
+    monkeypatch.setattr(main.gmail_service, "send_email", lambda **kwargs: None)
+    monkeypatch.setattr(main.time, "sleep", lambda _: None)
+
+    preview = client.post(
+        "/api/upload-csv",
+        files={"file": ("hums.csv", b"email,name,score\na@b.com,Student,95\n", "text/csv")},
+    ).json()
+    send_res = client.post("/api/send", json={"upload_token": preview["upload_token"]})
+    assert send_res.status_code == 200
+    assert send_res.json()["credits_remaining"] == 1059
+
+    history = client.get("/api/history").json()
+    assert any(
+        item["type"] == "send"
+        and item["filename"] == "hums.csv"
+        and item["sent_count"] == 1
+        and item["credits_left"] == 1059
+        for item in history
+    )
+    assert any(
+        item["type"] == "credit"
+        and item["description"] == "Successfully purchased Pro Plan - 1000 credits added"
+        for item in history
+    )
