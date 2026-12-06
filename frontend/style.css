@@ -231,6 +231,16 @@ main {
 .ledger-label { font-size: 0.75rem; color: var(--chalk-dim); text-transform: uppercase; letter-spacing: 0.05em; }
 .ledger-stat.ok .ledger-num { color: var(--stamp-green); }
 .ledger-stat.bad .ledger-num { color: var(--red-pen); }
+.ledger-stat-clickable {
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+.ledger-stat-clickable:hover {
+  background: rgba(209, 161, 58, 0.14);
+}
+.ledger-stat-clickable .ledger-num {
+  color: var(--gold-bright);
+}
 
 /* ===== Table ===== */
 .table-wrap { max-height: 380px; overflow-y: auto; border: 1px solid var(--line); border-radius: 6px; }

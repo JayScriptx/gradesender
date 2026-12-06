@@ -414,7 +414,7 @@ async function loadPricingAndRequests() {
   }
 }
 
-document.getElementById("creditPillBtn").addEventListener("click", async () => {
+async function openPricingModal() {
   setPricingFeedback("");
   showPlansStep();
   pricingModal.classList.remove("hidden");
@@ -423,7 +423,20 @@ document.getElementById("creditPillBtn").addEventListener("click", async () => {
   } catch (e) {
     setPricingFeedback(e.message, "error");
   }
-});
+}
+
+document.getElementById("creditPillBtn").addEventListener("click", openPricingModal);
+
+const statCreditsBox = document.getElementById("statCreditsBox");
+if (statCreditsBox) {
+  statCreditsBox.addEventListener("click", openPricingModal);
+  statCreditsBox.addEventListener("keydown", e => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      openPricingModal();
+    }
+  });
+}
 
 document.getElementById("closePricingModalBtn").addEventListener("click", () => {
   pricingModal.classList.add("hidden");

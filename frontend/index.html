@@ -6,7 +6,7 @@
 <title>GradeSender — Send grades, automatically</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Special+Elite&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
 
@@ -80,9 +80,9 @@
           <span class="ledger-num" id="statInvalid">0</span>
           <span class="ledger-label">flagged addresses</span>
         </div>
-        <div class="ledger-stat">
+        <div class="ledger-stat ledger-stat-clickable" id="statCreditsBox" role="button" tabindex="0" title="Click to view pricing and purchase credits">
           <span class="ledger-num" id="statCredits">0</span>
-          <span class="ledger-label">credits available</span>
+          <span class="ledger-label">credits available &bull; buy +</span>
         </div>
       </div>
 
@@ -225,6 +225,6 @@
   <p>Jayscript &copy; 2026</p>
 </footer>
 
-<script src="app.js"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>

@@ -89,6 +89,15 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+@app.middleware("http")
+async def _no_cache_frontend_assets(request, call_next):
+    response = await call_next(request)
+    path = request.url.path
+    if path in ("/", "/admin") or path.endswith((".html", ".js", ".css")):
+        response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    return response
+
 app.include_router(auth_router)
 app.include_router(admin_router)
 
