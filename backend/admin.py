@@ -243,12 +243,12 @@ def adjust_user_credits(
     db.refresh(user)
 
     note = (payload.note or "").strip()
-    if note:
-        description = note
-    elif payload.mode == "add":
-        description = f"Admin added {delta} credits"
+    if payload.mode == "add":
+        action_text = f"+{delta} credits"
+        description = f"{note} {action_text}" if note else f"Admin {action_text}"
     else:
-        description = f"Admin updated credit balance to {user.credits} credits"
+        action_text = f"reset to {user.credits} credits"
+        description = f"{note} {action_text}" if note else f"Admin {action_text}"
 
     db.add(
         CreditEvent(

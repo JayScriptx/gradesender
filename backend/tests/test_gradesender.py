@@ -418,15 +418,24 @@ def test_pricing_purchase_admin_approval_qr_and_history(tmp_path, monkeypatch):
     # Double-accept is rejected
     assert client.post(f"/api/admin/purchase-requests/{req_id}/accept").status_code == 409
 
-    # Admin manual credit adjustment
+    # Admin manual credit adjustment (add + reset with custom text)
     adj_res = client.post(
         "/api/admin/credits",
-        json={"email": "teacher@example.com", "mode": "add", "amount": 50},
+        json={"email": "teacher@example.com", "mode": "add", "amount": 13, "note": "Bonus"},
     )
     assert adj_res.status_code == 200
-    assert adj_res.json()["credits"] == 1060
+    assert adj_res.json()["credits"] == 1023
+    assert adj_res.json()["description"] == "Bonus +13 credits"
 
-    # Send a CSV and confirm history shows both send job and purchase credit event
+    reset_res = client.post(
+        "/api/admin/credits",
+        json={"email": "teacher@example.com", "mode": "set", "amount": 1000, "note": "Monthly"},
+    )
+    assert reset_res.status_code == 200
+    assert reset_res.json()["credits"] == 1000
+    assert reset_res.json()["description"] == "Monthly reset to 1000 credits"
+
+    # Send a CSV and confirm history shows send job, purchase credit event, and manual overrides
     monkeypatch.setattr(main.gmail_service, "build_credentials", lambda rt: object())
     monkeypatch.setattr(main.gmail_service, "build_gmail_service", lambda creds: object())
     monkeypatch.setattr(main.gmail_service, "send_email", lambda **kwargs: None)
@@ -438,18 +447,28 @@ def test_pricing_purchase_admin_approval_qr_and_history(tmp_path, monkeypatch):
     ).json()
     send_res = client.post("/api/send", json={"upload_token": preview["upload_token"]})
     assert send_res.status_code == 200
-    assert send_res.json()["credits_remaining"] == 1059
+    assert send_res.json()["credits_remaining"] == 999
 
     history = client.get("/api/history").json()
     assert any(
         item["type"] == "send"
         and item["filename"] == "hums.csv"
         and item["sent_count"] == 1
-        and item["credits_left"] == 1059
+        and item["credits_left"] == 999
         for item in history
     )
     assert any(
         item["type"] == "credit"
         and item["description"] == "Successfully purchased Pro Plan - 1000 credits added"
+        for item in history
+    )
+    assert any(
+        item["type"] == "credit"
+        and item["description"] == "Bonus +13 credits"
+        for item in history
+    )
+    assert any(
+        item["type"] == "credit"
+        and item["description"] == "Monthly reset to 1000 credits"
         for item in history
     )

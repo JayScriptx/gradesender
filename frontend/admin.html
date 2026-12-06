@@ -64,15 +64,15 @@
 
           <label for="adjustMode">Action</label>
           <div class="admin-inline">
-            <select id="adjustMode" class="admin-field" style="width:130px;">
+            <select id="adjustMode" class="admin-field" style="width:165px;">
               <option value="add">Add (+)</option>
-              <option value="set">Set (=)</option>
+              <option value="set">Reset / Set (=)</option>
             </select>
             <input type="number" id="adjustAmount" class="admin-field" min="0" placeholder="100" required>
           </div>
 
-          <label for="adjustNote">History Note (optional)</label>
-          <input type="text" id="adjustNote" class="admin-field" placeholder="e.g. Successfully purchased Pro Plan - 1000 credits added">
+          <label for="adjustNote">Custom Text for History (optional)</label>
+          <input type="text" id="adjustNote" class="admin-field" placeholder="e.g. Bonus (auto-adds +13 credits or reset to 1000 credits)">
 
           <button type="submit" class="stamp-btn stamp-btn-send" style="margin-top:16px;">Update Credits</button>
         </form>
